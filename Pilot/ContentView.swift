@@ -24,7 +24,7 @@ struct ContentView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
-            Divider()
+            Divider().opacity(0.6)
 
             Group {
                 if case .ready = control.state {
@@ -41,6 +41,7 @@ struct ContentView: View {
             Spacer(minLength: 0)
         }
         .padding(16)
+        .background(.ultraThinMaterial)
         .frame(width: 320, height: 500)
         .onAppear {
             discovery.start()
@@ -64,11 +65,18 @@ struct ContentView: View {
         }
     }
 
+    @State private var pulse = false
+
     private var header: some View {
-        HStack {
+        HStack(spacing: 8) {
             Image(systemName: "av.remote")
-                .foregroundStyle(.tint)
-            Text("Pilot").font(.headline)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(LinearGradient(
+                    colors: [Color.accentColor, Color.accentColor.opacity(0.7)],
+                    startPoint: .top, endPoint: .bottom
+                ))
+            Text("Pilot")
+                .font(.system(.headline, design: .rounded).weight(.semibold))
             Spacer()
             Menu {
                 Button("Atalhos de apps…") { openWindow(id: "shortcuts") }
@@ -81,37 +89,61 @@ struct ContentView: View {
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
-            switch (control.state, discovery.state) {
-            case (.ready, _):
-                Label("conectado", systemImage: "dot.radiowaves.left.and.right")
-                    .font(.caption2).foregroundStyle(.green).labelStyle(.titleAndIcon)
-            case (.connecting, _), (.handshaking, _):
-                HStack(spacing: 4) {
-                    ProgressView().controlSize(.mini)
-                    Text("conectando…").font(.caption2).foregroundStyle(.secondary)
-                }
-            case (_, .browsing):
-                HStack(spacing: 4) {
-                    ProgressView().controlSize(.mini)
-                    Text("procurando…").font(.caption2).foregroundStyle(.secondary)
-                }
-            case (_, .failed(let message)):
-                Text(message).font(.caption2).foregroundStyle(.red).lineLimit(1)
-            default:
-                Text("idle").font(.caption2).foregroundStyle(.secondary)
+            statusBadge
+        }
+    }
+
+    @ViewBuilder
+    private var statusBadge: some View {
+        switch (control.state, discovery.state) {
+        case (.ready, _):
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(Color.green)
+                    .frame(width: 6, height: 6)
+                    .shadow(color: Color.green.opacity(0.6), radius: pulse ? 4 : 1)
+                    .scaleEffect(pulse ? 1.15 : 1.0)
+                    .animation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true), value: pulse)
+                Text("conectado")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Color.green)
             }
+            .onAppear { pulse = true }
+        case (.connecting, _), (.handshaking, _):
+            HStack(spacing: 5) {
+                ProgressView().controlSize(.mini)
+                Text("conectando…").font(.caption2).foregroundStyle(.secondary)
+            }
+        case (_, .browsing):
+            HStack(spacing: 5) {
+                ProgressView().controlSize(.mini)
+                Text("procurando…").font(.caption2).foregroundStyle(.secondary)
+            }
+        case (_, .failed(let message)):
+            Text(message).font(.caption2).foregroundStyle(.red).lineLimit(1)
+        default:
+            Text("idle").font(.caption2).foregroundStyle(.secondary)
         }
     }
 
     private var emptyState: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 12) {
             Spacer()
-            Image(systemName: "wifi.exclamationmark")
-                .font(.title)
-                .foregroundStyle(.secondary)
-            Text("Nenhuma TV encontrada").font(.callout).foregroundStyle(.secondary)
-            Text("Verifique se a TV está ligada na mesma rede.")
-                .font(.caption2).foregroundStyle(.tertiary)
+            ZStack {
+                Circle()
+                    .fill(.regularMaterial)
+                    .frame(width: 88, height: 88)
+                    .overlay(Circle().strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5))
+                Image(systemName: "tv.slash")
+                    .font(.system(size: 28, weight: .light))
+                    .foregroundStyle(.secondary)
+            }
+            Text("Nenhuma TV encontrada")
+                .font(.callout.weight(.medium))
+                .foregroundStyle(.primary)
+            Text("Verifique se a TV está ligada\ne na mesma rede Wi-Fi.")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
                 .multilineTextAlignment(.center)
             Spacer()
         }
@@ -119,23 +151,44 @@ struct ContentView: View {
     }
 
     private var tvList: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("TVs encontradas").font(.caption).foregroundStyle(.secondary)
-            ForEach(discovery.tvs) { tv in
-                HStack {
-                    Image(systemName: "tv")
-                    VStack(alignment: .leading) {
-                        Text(tv.name).font(.callout)
-                        Text("Android TV").font(.caption2).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 8) {
+            Text("TVS ENCONTRADAS")
+                .font(.system(size: 10, weight: .semibold))
+                .tracking(0.8)
+                .foregroundStyle(.tertiary)
+            VStack(spacing: 6) {
+                ForEach(discovery.tvs) { tv in
+                    HoverButton(action: { startPairing(with: tv) }) { hovering, _ in
+                        HStack(spacing: 10) {
+                            Image(systemName: "tv")
+                                .font(.system(size: 16))
+                                .foregroundStyle(.tint)
+                                .frame(width: 24)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(tv.name).font(.callout.weight(.medium))
+                                Text("Android TV").font(.caption2).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(.regularMaterial)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(Color.primary.opacity(hovering ? 0.06 : 0.0))
+                                )
+                        }
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(hovering ? 0.10 : 0.06), lineWidth: 0.5)
+                        )
                     }
-                    Spacer()
-                    Button("Parear") {
-                        startPairing(with: tv)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
                 }
-                .padding(.vertical, 4)
             }
         }
     }
@@ -258,14 +311,16 @@ struct ContentView: View {
         if !shortcutsStore.shortcuts.isEmpty {
             HStack(spacing: 6) {
                 ForEach(shortcutsStore.shortcuts.prefix(4)) { shortcut in
-                    Button {
-                        control.launch(appLink: shortcut.link)
-                    } label: {
+                    HoverButton(action: { control.launch(appLink: shortcut.link) }) { hovering, _ in
                         AppChip(shortcut: shortcut)
-                            .frame(height: 36)
+                            .frame(height: 38)
                             .frame(maxWidth: .infinity)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8)
+                                    .strokeBorder(Color.white.opacity(hovering ? 0.28 : 0.10), lineWidth: 0.5)
+                            )
+                            .shadow(color: shortcut.color.opacity(hovering ? 0.45 : 0.0), radius: hovering ? 8 : 0, y: 2)
                     }
-                    .buttonStyle(.plain)
                 }
             }
             .padding(.top, 4)
@@ -309,16 +364,31 @@ struct ContentView: View {
     }
 
     private func roundButton(_ systemImage: String, label: String? = nil, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        HoverButton(action: action) { hovering, pressed in
             VStack(spacing: 2) {
                 Image(systemName: systemImage)
+                    .font(.system(size: 14, weight: .semibold))
                 if let label {
                     Text(label).font(.caption2)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 36)
+            .frame(maxWidth: .infinity, minHeight: 38)
+            .foregroundStyle(pressed ? Color.white : Color.primary.opacity(hovering ? 1.0 : 0.85))
+            .background {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(.regularMaterial)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(pressed
+                                  ? Color.accentColor.opacity(0.85)
+                                  : Color.primary.opacity(hovering ? 0.06 : 0.0))
+                    )
+            }
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(hovering ? 0.10 : 0.06), lineWidth: 0.5)
+            )
         }
-        .buttonStyle(.bordered)
     }
 
     // MARK: - Actions
@@ -350,57 +420,196 @@ struct ContentView: View {
     }
 }
 
+/// Tactile button that exposes hover + pressed state to its label builder so
+/// every control in the popover can give consistent feedback on macOS.
+private struct HoverButton<Label: View>: View {
+    let action: () -> Void
+    @ViewBuilder let label: (_ hovering: Bool, _ pressed: Bool) -> Label
+
+    @State private var hovering = false
+    @State private var pressed = false
+
+    var body: some View {
+        Button(action: action) {
+            label(hovering, pressed)
+                .scaleEffect(pressed ? 0.97 : 1.0)
+                .animation(.spring(response: 0.18, dampingFraction: 0.6), value: pressed)
+                .animation(.easeOut(duration: 0.12), value: hovering)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { _ in pressed = true }
+                .onEnded { _ in pressed = false }
+        )
+    }
+}
+
 private struct CircularDPad: View {
     let onPress: (AndroidKeyCode) -> Void
 
+    @State private var hoveredQuadrant: AndroidKeyCode?
+    @State private var pressedQuadrant: AndroidKeyCode?
+    @State private var okPressed: Bool = false
+
     var body: some View {
         ZStack {
-            Circle().fill(Color.white.opacity(0.05))
-            Circle().stroke(Color.white.opacity(0.10), lineWidth: 1)
+            // Translucent ring matching the rest of the popover's Liquid Glass.
+            Circle()
+                .fill(.regularMaterial)
+                .overlay(
+                    Circle().strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+                )
 
-            quadrant(.dpadUp).rotationEffect(.degrees(0))
-            quadrant(.dpadDown).rotationEffect(.degrees(180))
-            quadrant(.dpadLeft).rotationEffect(.degrees(-90))
-            quadrant(.dpadRight).rotationEffect(.degrees(90))
+            DPadChip(key: .dpadUp, symbol: "chevron.up", state: chipState(.dpadUp), onPress: onPress)
+                .offset(y: -66)
+            DPadChip(key: .dpadRight, symbol: "chevron.right", state: chipState(.dpadRight), onPress: onPress)
+                .offset(x: 66)
+            DPadChip(key: .dpadDown, symbol: "chevron.down", state: chipState(.dpadDown), onPress: onPress)
+                .offset(y: 66)
+            DPadChip(key: .dpadLeft, symbol: "chevron.left", state: chipState(.dpadLeft), onPress: onPress)
+                .offset(x: -66)
 
+            // OK button — gradient fill with subtle press shrink.
             Button { onPress(.dpadCenter) } label: {
                 Text("OK")
                     .font(.system(.title2, design: .rounded).weight(.bold))
                     .foregroundStyle(.white)
-                    .frame(width: 74, height: 74)
-                    .background(Circle().fill(Color.accentColor))
+                    .frame(width: 80, height: 80)
+                    .background(
+                        Circle().fill(
+                            LinearGradient(
+                                colors: [Color.accentColor, Color.accentColor.opacity(0.75)],
+                                startPoint: .top, endPoint: .bottom
+                            )
+                        )
+                    )
+                    .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 0.5))
+                    .shadow(color: Color.accentColor.opacity(0.45), radius: okPressed ? 2 : 8, y: okPressed ? 1 : 3)
+                    .scaleEffect(okPressed ? 0.94 : 1.0)
+                    .animation(.spring(response: 0.18, dampingFraction: 0.55), value: okPressed)
             }
             .buttonStyle(.plain)
+            .contentShape(Circle())
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { _ in okPressed = true }
+                    .onEnded { _ in okPressed = false }
+            )
         }
     }
 
-    private func quadrant(_ key: AndroidKeyCode) -> some View {
-        Button { onPress(key) } label: {
-            ZStack {
-                // Outer wedge area for hit testing
-                Wedge()
-                    .fill(Color.white.opacity(0.001))
-                Image(systemName: "chevron.up")
-                    .font(.title2)
-                    .foregroundStyle(.white.opacity(0.75))
-                    .offset(y: -70)
-            }
-        }
-        .buttonStyle(.plain)
+    private func chipState(_ key: AndroidKeyCode) -> DPadChip.State {
+        if pressedQuadrant == key { return .pressed }
+        if hoveredQuadrant == key { return .hovered }
+        return .idle
     }
 }
 
+/// Standalone circular hit target for one direction of the D-pad. Each chip
+/// has its own bounded Circle hit area so hover and press never bleed into
+/// adjacent directions, regardless of how the parent positions it.
+private struct DPadChip: View {
+    enum State { case idle, hovered, pressed }
+    let key: AndroidKeyCode
+    let symbol: String
+    let state: State
+    let onPress: (AndroidKeyCode) -> Void
+
+    @SwiftUI.State private var hovering = false
+    @SwiftUI.State private var pressed = false
+
+    var body: some View {
+        let resolved: State = pressed ? .pressed : (hovering ? .hovered : state)
+        return ZStack {
+            // Smaller visible halo so hover doesn't look like a second OK button,
+            // but the surrounding frame stays generous for an easy hit.
+            Circle()
+                .fill(
+                    resolved == .pressed ? Color.accentColor.opacity(0.95)
+                    : (resolved == .hovered ? Color.primary.opacity(0.10) : Color.clear)
+                )
+                .frame(width: 40, height: 40)
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(
+                    resolved == .pressed ? Color.white :
+                    Color.primary.opacity(resolved == .hovered ? 0.95 : 0.65)
+                )
+        }
+        .frame(width: 56, height: 56)
+        .contentShape(Circle())
+        .scaleEffect(pressed ? 0.92 : 1.0)
+        .animation(.easeOut(duration: 0.12), value: hovering)
+        .animation(.spring(response: 0.18, dampingFraction: 0.6), value: pressed)
+        .onHover { hovering = $0 }
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { _ in pressed = true }
+                .onEnded { _ in
+                    pressed = false
+                    onPress(key)
+                }
+        )
+    }
+}
+
+private struct DiagonalDividers: Shape {
+    func path(in rect: CGRect) -> Path {
+        let c = CGPoint(x: rect.midX, y: rect.midY)
+        let r = min(rect.width, rect.height) / 2
+        let s = r / 2.squareRoot()
+        var path = Path()
+        // NW–SE diagonal
+        path.move(to: CGPoint(x: c.x - s, y: c.y - s))
+        path.addLine(to: CGPoint(x: c.x + s, y: c.y + s))
+        // NE–SW diagonal
+        path.move(to: CGPoint(x: c.x + s, y: c.y - s))
+        path.addLine(to: CGPoint(x: c.x - s, y: c.y + s))
+        return path
+    }
+}
+
+/// A 90° wedge slice of a circle, centred in the bounding rect, pointing
+/// toward `direction` (0° = up, 90° = right, 180° = down, 270° = left).
+/// `innerRadius` carves out the centre so the four quadrants don't overlap
+/// at the shared origin (which would cause every wedge to receive hover
+/// events when the cursor sat anywhere near the middle).
 private struct Wedge: Shape {
+    var direction: Angle
+    var innerRadius: CGFloat = 48
+
     func path(in rect: CGRect) -> Path {
         let center = CGPoint(x: rect.midX, y: rect.midY)
-        let radius = min(rect.width, rect.height) / 2
+        let outer = min(rect.width, rect.height) / 2
+        let mid = direction.radians - .pi / 2
+        let start = mid - .pi / 4
+        let end = mid + .pi / 4
+
+        let outerStart = CGPoint(
+            x: center.x + cos(start) * outer,
+            y: center.y + sin(start) * outer
+        )
+
         var path = Path()
-        path.move(to: center)
+        path.move(to: outerStart)
         path.addArc(
             center: center,
-            radius: radius,
-            startAngle: .degrees(-135),
-            endAngle: .degrees(-45),
+            radius: outer,
+            startAngle: .radians(start),
+            endAngle: .radians(end),
+            clockwise: true
+        )
+        path.addLine(to: CGPoint(
+            x: center.x + cos(end) * innerRadius,
+            y: center.y + sin(end) * innerRadius
+        ))
+        path.addArc(
+            center: center,
+            radius: innerRadius,
+            startAngle: .radians(end),
+            endAngle: .radians(start),
             clockwise: false
         )
         path.closeSubpath()
