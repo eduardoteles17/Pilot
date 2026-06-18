@@ -19,9 +19,9 @@ let package = Package(
         .target(
             name: "PilotKit",
             dependencies: [
-                .product(name: "SwiftProtobuf", package: "swift-protobuf"),
                 .product(name: "X509", package: "swift-certificates"),
                 .product(name: "Crypto", package: "swift-crypto"),
+                .product(name: "_CryptoExtras", package: "swift-crypto"),
                 .product(name: "SwiftASN1", package: "swift-asn1")
             ]
         ),
