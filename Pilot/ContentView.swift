@@ -126,6 +126,9 @@ struct ContentView: View {
                 Divider()
                 Button("Esquecer “\(active.name)”") { forgetTV(active) }
             }
+            Divider()
+            Button("Sair do Pilot") { NSApp.terminate(nil) }
+                .keyboardShortcut("q")
         } label: {
             Image(systemName: "ellipsis.circle")
         }
