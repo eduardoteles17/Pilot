@@ -6,6 +6,10 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		D436BD7C13DE413E89526C12 /* PilotKit in Frameworks */ = {isa = PBXBuildFile; productRef = 3501B241E25B4576BB20ADC5 /* PilotKit */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		CD3C972E2FE353B1001664B5 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -29,9 +33,23 @@
 		CD3C97372FE353B1001664B5 /* PilotUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PilotUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		F3D24CF7D00B4411B9253BA4 /* Exceptions for "Pilot" folder in "Pilot" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+				Pilot.entitlements,
+			);
+			target = CD3C971F2FE353AF001664B5 /* Pilot */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		CD3C97222FE353AF001664B5 /* Pilot */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				F3D24CF7D00B4411B9253BA4 /* Exceptions for "Pilot" folder in "Pilot" target */,
+			);
 			path = Pilot;
 			sourceTree = "<group>";
 		};
@@ -52,6 +70,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D436BD7C13DE413E89526C12 /* PilotKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -112,6 +131,7 @@
 			);
 			name = Pilot;
 			packageProductDependencies = (
+				3501B241E25B4576BB20ADC5 /* PilotKit */,
 			);
 			productName = Pilot;
 			productReference = CD3C97202FE353AF001664B5 /* Pilot.app */;
@@ -195,6 +215,9 @@
 			);
 			mainGroup = CD3C97172FE353AF001664B5;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				8078EA6926E4490CB567B771 /* XCLocalSwiftPackageReference "PilotKit" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = CD3C97212FE353AF001664B5 /* Products */;
 			projectDirPath = "";
@@ -394,6 +417,8 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
+				CODE_SIGN_ENTITLEMENTS = Pilot/Pilot.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
@@ -402,8 +427,8 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Pilot/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -426,6 +451,8 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
+				CODE_SIGN_ENTITLEMENTS = Pilot/Pilot.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
@@ -434,8 +461,8 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Pilot/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -573,6 +600,20 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		8078EA6926E4490CB567B771 /* XCLocalSwiftPackageReference "PilotKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = PilotKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		3501B241E25B4576BB20ADC5 /* PilotKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = PilotKit;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = CD3C97182FE353AF001664B5 /* Project object */;
 }

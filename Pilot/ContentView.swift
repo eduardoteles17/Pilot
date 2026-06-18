@@ -1,21 +1,23 @@
-//
-//  ContentView.swift
-//  Pilot
-//
-//  Created by Eduardo de Souza Teles on 17/06/26.
-//
-
+import PilotKit
 import SwiftUI
 
 struct ContentView: View {
     var body: some View {
-        VStack {
-            Image(systemName: "globe")
+        VStack(spacing: 12) {
+            Image(systemName: "av.remote")
                 .imageScale(.large)
                 .foregroundStyle(.tint)
-            Text("Hello, world!")
+            Text("Pilot")
+                .font(.headline)
+            Text("PilotKit \(PilotKit.version)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text("Discovery + pairing chegando")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
         }
         .padding()
+        .frame(width: 280, height: 200)
     }
 }
 
