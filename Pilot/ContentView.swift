@@ -242,7 +242,6 @@ struct ContentView: View {
                 roundButton("house", label: "home") { control.send(key: .home) }
                 roundButton("power", label: "power") { control.send(key: .power) }
             }
-
             shortcutsRow
         }
         .focusable()

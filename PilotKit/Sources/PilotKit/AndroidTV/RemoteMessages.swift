@@ -197,6 +197,135 @@ struct RemoteStart: ProtoMessage {
     }
 }
 
+struct RemoteTextFieldStatus: ProtoMessage {
+    var counterField: Int32 = 0
+    var value: String = ""
+    var start: Int32 = 0
+    var end: Int32 = 0
+    var label: String = ""
+
+    init() {}
+
+    mutating func decode(field: Int, wire: ProtoWireType, reader: inout ProtoReader) throws {
+        switch field {
+        case 1: counterField = Int32(truncatingIfNeeded: try reader.readVarint())
+        case 2: value = try reader.readString()
+        case 3: start = Int32(truncatingIfNeeded: try reader.readVarint())
+        case 4: end = Int32(truncatingIfNeeded: try reader.readVarint())
+        case 6: label = try reader.readString()
+        default: try reader.skip(wire: wire)
+        }
+    }
+
+    func encode(into writer: inout ProtoWriter) {}
+}
+
+struct RemoteImeShowRequest: ProtoMessage {
+    var textFieldStatus: RemoteTextFieldStatus = RemoteTextFieldStatus()
+
+    init() {}
+
+    mutating func decode(field: Int, wire: ProtoWireType, reader: inout ProtoReader) throws {
+        switch field {
+        case 2:
+            let b = try reader.readLengthDelimited()
+            textFieldStatus = try RemoteTextFieldStatus(decoding: b)
+        default: try reader.skip(wire: wire)
+        }
+    }
+
+    func encode(into writer: inout ProtoWriter) {}
+}
+
+struct RemoteImeObject: ProtoMessage {
+    var start: Int32 = 0
+    var end: Int32 = 0
+    var value: String = ""
+
+    init() {}
+
+    init(start: Int32, end: Int32, value: String) {
+        self.start = start
+        self.end = end
+        self.value = value
+    }
+
+    mutating func decode(field: Int, wire: ProtoWireType, reader: inout ProtoReader) throws {
+        switch field {
+        case 1: start = Int32(truncatingIfNeeded: try reader.readVarint())
+        case 2: end = Int32(truncatingIfNeeded: try reader.readVarint())
+        case 3: value = try reader.readString()
+        default: try reader.skip(wire: wire)
+        }
+    }
+
+    func encode(into writer: inout ProtoWriter) {
+        writer.writeInt32(field: 1, start)
+        writer.writeInt32(field: 2, end)
+        writer.writeString(field: 3, value)
+    }
+}
+
+struct RemoteEditInfo: ProtoMessage {
+    var insert: Int32 = 0
+    var textFieldStatus: RemoteImeObject = RemoteImeObject()
+
+    init() {}
+
+    init(insert: Int32, textFieldStatus: RemoteImeObject) {
+        self.insert = insert
+        self.textFieldStatus = textFieldStatus
+    }
+
+    mutating func decode(field: Int, wire: ProtoWireType, reader: inout ProtoReader) throws {
+        switch field {
+        case 1: insert = Int32(truncatingIfNeeded: try reader.readVarint())
+        case 2:
+            let b = try reader.readLengthDelimited()
+            textFieldStatus = try RemoteImeObject(decoding: b)
+        default: try reader.skip(wire: wire)
+        }
+    }
+
+    func encode(into writer: inout ProtoWriter) {
+        writer.writeInt32(field: 1, insert)
+        writer.writeSubmessage(field: 2, textFieldStatus)
+    }
+}
+
+struct RemoteImeBatchEdit: ProtoMessage {
+    var imeCounter: Int32 = 0
+    var fieldCounter: Int32 = 0
+    var editInfo: [RemoteEditInfo] = []
+
+    init() {}
+
+    init(imeCounter: Int32, fieldCounter: Int32, editInfo: [RemoteEditInfo]) {
+        self.imeCounter = imeCounter
+        self.fieldCounter = fieldCounter
+        self.editInfo = editInfo
+    }
+
+    mutating func decode(field: Int, wire: ProtoWireType, reader: inout ProtoReader) throws {
+        switch field {
+        case 1: imeCounter = Int32(truncatingIfNeeded: try reader.readVarint())
+        case 2: fieldCounter = Int32(truncatingIfNeeded: try reader.readVarint())
+        case 3:
+            let b = try reader.readLengthDelimited()
+            editInfo.append(try RemoteEditInfo(decoding: b))
+        default: try reader.skip(wire: wire)
+        }
+    }
+
+    func encode(into writer: inout ProtoWriter) {
+        writer.writeInt32(field: 1, imeCounter)
+        writer.writeInt32(field: 2, fieldCounter)
+        for info in editInfo {
+            writer.writeSubmessage(field: 3, info)
+        }
+    }
+}
+
 struct RemoteAppLinkLaunchRequest: ProtoMessage {
     var appLink: String = ""
 
@@ -222,6 +351,8 @@ struct RemoteMessage: ProtoMessage {
     var pingRequest: RemotePingRequest?
     var pingResponse: RemotePingResponse?
     var keyInject: RemoteKeyInject?
+    var imeBatchEdit: RemoteImeBatchEdit?
+    var imeShowRequest: RemoteImeShowRequest?
     var start: RemoteStart?
     var appLinkLaunchRequest: RemoteAppLinkLaunchRequest?
 
@@ -251,6 +382,12 @@ struct RemoteMessage: ProtoMessage {
         return m
     }
 
+    static func imeBatchEdit(_ payload: RemoteImeBatchEdit) -> Self {
+        var m = Self()
+        m.imeBatchEdit = payload
+        return m
+    }
+
     static func appLinkLaunch(_ payload: RemoteAppLinkLaunchRequest) -> Self {
         var m = Self()
         m.appLinkLaunchRequest = payload
@@ -274,6 +411,12 @@ struct RemoteMessage: ProtoMessage {
         case 10:
             let b = try reader.readLengthDelimited()
             keyInject = try RemoteKeyInject(decoding: b)
+        case 21:
+            let b = try reader.readLengthDelimited()
+            imeBatchEdit = try RemoteImeBatchEdit(decoding: b)
+        case 22:
+            let b = try reader.readLengthDelimited()
+            imeShowRequest = try RemoteImeShowRequest(decoding: b)
         case 40:
             let b = try reader.readLengthDelimited()
             start = try RemoteStart(decoding: b)
@@ -290,6 +433,7 @@ struct RemoteMessage: ProtoMessage {
         if let p = setActive { writer.writeSubmessage(field: 2, p) }
         if let p = pingResponse { writer.writeSubmessage(field: 9, p) }
         if let p = keyInject { writer.writeSubmessage(field: 10, p) }
+        if let p = imeBatchEdit { writer.writeSubmessage(field: 21, p) }
         if let p = appLinkLaunchRequest { writer.writeSubmessage(field: 90, p) }
     }
 }
