@@ -284,6 +284,10 @@ struct ContentView: View {
             case KeyEquivalent("m"): control.send(key: .volumeMute); return .handled
             case KeyEquivalent("h"): control.send(key: .home); return .handled
             case KeyEquivalent("p"): control.send(key: .power); return .handled
+            case KeyEquivalent("1"): return launchShortcut(at: 0)
+            case KeyEquivalent("2"): return launchShortcut(at: 1)
+            case KeyEquivalent("3"): return launchShortcut(at: 2)
+            case KeyEquivalent("4"): return launchShortcut(at: 3)
             default: return .ignored
             }
         }
@@ -296,6 +300,13 @@ struct ContentView: View {
         case .escape, .delete: control.send(key: .back); return .handled
         default: return .ignored
         }
+    }
+
+    private func launchShortcut(at index: Int) -> KeyPress.Result {
+        let visible = shortcutsStore.shortcuts.prefix(4)
+        guard index < visible.count else { return .ignored }
+        control.launch(appLink: visible[visible.index(visible.startIndex, offsetBy: index)].link)
+        return .handled
     }
 
     private func roundButton(_ systemImage: String, label: String? = nil, action: @escaping () -> Void) -> some View {
