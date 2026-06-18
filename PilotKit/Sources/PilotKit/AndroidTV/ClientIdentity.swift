@@ -44,20 +44,55 @@ public struct ClientIdentity: @unchecked Sendable {
         publicKeyComponents().exponent
     }
 
+    /// Walks the certificate DER directly to pull RSA modulus + exponent.
+    /// Avoids `SecKeyCopyExternalRepresentation`, which the system treats
+    /// as a key "export" and prompts the user for their login-keychain
+    /// password the first time it's called.
     private func publicKeyComponents() -> (modulus: Data, exponent: Data) {
-        var cert: SecCertificate?
-        SecIdentityCopyCertificate(secIdentity, &cert)
-        guard let cert,
-              let pub = SecCertificateCopyKey(cert) else {
+        guard let result = ClientIdentity.extractRSAComponents(fromCertificateDER: certificateDER) else {
             return (Data(), Data())
         }
-        var error: Unmanaged<CFError>?
-        guard let extRep = SecKeyCopyExternalRepresentation(pub, &error) as Data? else {
-            return (Data(), Data())
-        }
-        let mod = ClientIdentity.unsignedBytes(of: extRep, fieldIndex: 0) ?? Data()
-        let exp = ClientIdentity.unsignedBytes(of: extRep, fieldIndex: 1) ?? Data()
-        return (mod, exp)
+        return result
+    }
+
+    static func extractRSAComponents(fromCertificateDER der: Data) -> (modulus: Data, exponent: Data)? {
+        guard let outer = try? DER.parse(Array(der)),
+              case let .constructed(certFields) = outer.content else { return nil }
+        let certFieldsArray = Array(certFields)
+        guard !certFieldsArray.isEmpty else { return nil }
+
+        let tbs = certFieldsArray[0]
+        guard case let .constructed(tbsFields) = tbs.content else { return nil }
+        let tbsArray = Array(tbsFields)
+
+        // For our v3 certificates (with explicit [0] version): position 6 is
+        // the SubjectPublicKeyInfo. Layout: [0] version, INTEGER serial,
+        // AlgorithmIdentifier, issuer Name, Validity, subject Name, SPKI, ...
+        guard tbsArray.count > 6 else { return nil }
+        let spki = tbsArray[6]
+        guard case let .constructed(spkiFields) = spki.content else { return nil }
+        let spkiArray = Array(spkiFields)
+        guard spkiArray.count >= 2 else { return nil }
+
+        // The second SPKI field is a BIT STRING whose payload is a SEQUENCE
+        // { modulus INTEGER, publicExponent INTEGER } per PKCS#1.
+        guard case let .primitive(bitContent) = spkiArray[1].content else { return nil }
+        let bitBytes = Array(bitContent)
+        guard bitBytes.count > 1, bitBytes[0] == 0x00 else { return nil }
+        let rsaPubKeyBytes = Array(bitBytes[1...])
+
+        guard let rsaPub = try? DER.parse(rsaPubKeyBytes),
+              case let .constructed(rsaFields) = rsaPub.content else { return nil }
+        let rsaArray = Array(rsaFields)
+        guard rsaArray.count >= 2,
+              case let .primitive(modBytes) = rsaArray[0].content,
+              case let .primitive(expBytes) = rsaArray[1].content else { return nil }
+
+        var modulus = Array(modBytes)
+        if modulus.first == 0x00 { modulus.removeFirst() }
+        var exponent = Array(expBytes)
+        if exponent.first == 0x00 { exponent.removeFirst() }
+        return (Data(modulus), Data(exponent))
     }
 
     static func unsignedBytes(of pkcs1: Data, fieldIndex: Int) -> Data? {
@@ -106,10 +141,25 @@ public enum ClientIdentityStore {
 
     public static func reset(forHost host: String) {
         let labels = labels(for: host)
-        SecItemDelete([
-            kSecClass as String: kSecClassKey,
-            kSecAttrLabel as String: labels.key
-        ] as CFDictionary)
+        let tag = labels.key.data(using: .utf8)!
+        // Sweep both the legacy file-based keychain (default) and the modern
+        // data-protection keychain; the previous key may live in either.
+        for variant in [false, true] {
+            var byLabel: [String: Any] = [
+                kSecClass as String: kSecClassKey,
+                kSecAttrLabel as String: labels.key
+            ]
+            var byTag: [String: Any] = [
+                kSecClass as String: kSecClassKey,
+                kSecAttrApplicationTag as String: tag
+            ]
+            if variant {
+                byLabel[kSecUseDataProtectionKeychain as String] = true
+                byTag[kSecUseDataProtectionKeychain as String] = true
+            }
+            SecItemDelete(byLabel as CFDictionary)
+            SecItemDelete(byTag as CFDictionary)
+        }
         UserDefaults.standard.removeObject(forKey: labels.cert)
         IdentityCache.shared.reset(host)
     }
@@ -144,10 +194,6 @@ public enum ClientIdentityStore {
     }
 
     private static func loadExisting(certLabel: String) throws -> ClientIdentity? {
-        // Cert DER lives in UserDefaults — Keychain's cert-by-label storage
-        // is unreliable for kSecValueRef adds (the label gets silently
-        // dropped). Cert material is public; only the private key needs
-        // Keychain protection.
         guard let certData = UserDefaults.standard.data(forKey: certLabel) else {
             identityLogger.info("loadExisting(\(certLabel, privacy: .public)): no cert in UserDefaults")
             return nil
@@ -156,23 +202,60 @@ public enum ClientIdentityStore {
             return nil
         }
 
-        var identity: SecIdentity?
-        let identityStatus = SecIdentityCreateWithCertificate(nil, secCert, &identity)
-        identityLogger.info("loadExisting(\(certLabel, privacy: .public)): SecIdentityCreateWithCertificate status=\(identityStatus, privacy: .public)")
-        guard identityStatus == errSecSuccess, let identity else { return nil }
+        // The key lives in the data-protection keychain. Find it by matching
+        // public-key bytes against the cert's public key.
+        let keyQuery: [String: Any] = [
+            kSecClass as String: kSecClassKey,
+            kSecAttrKeyClass as String: kSecAttrKeyClassPrivate,
+            kSecUseDataProtectionKeychain as String: true,
+            kSecReturnRef as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll
+        ]
+        var keysRef: AnyObject?
+        let keysStatus = SecItemCopyMatching(keyQuery as CFDictionary, &keysRef)
+        guard keysStatus == errSecSuccess, let keys = keysRef as? [SecKey] else {
+            identityLogger.info("loadExisting: data-protection key search status=\(keysStatus, privacy: .public)")
+            return nil
+        }
 
-        return ClientIdentity(certificateDER: certData, secIdentity: identity)
+        guard let certPub = SecCertificateCopyKey(secCert) else { return nil }
+        var certPubError: Unmanaged<CFError>?
+        guard let certPubData = SecKeyCopyExternalRepresentation(certPub, &certPubError) as Data? else {
+            return nil
+        }
+
+        for candidate in keys {
+            guard let candidatePub = SecKeyCopyPublicKey(candidate) else { continue }
+            var error: Unmanaged<CFError>?
+            guard let candidateData = SecKeyCopyExternalRepresentation(candidatePub, &error) as Data? else {
+                continue
+            }
+            if candidateData == certPubData {
+                var identity: SecIdentity?
+                let status = SecIdentityCreateWithCertificate(nil, secCert, &identity)
+                identityLogger.info("loadExisting: identity status=\(status, privacy: .public)")
+                if status == errSecSuccess, let identity {
+                    return ClientIdentity(certificateDER: certData, secIdentity: identity)
+                }
+            }
+        }
+        return nil
     }
 
     private static func create(host: String, labels: (key: String, cert: String)) throws -> ClientIdentity {
+        // Data-protection keychain — no UI ACL prompts, persists in the app's
+        // sandbox container. Requires keychain-access-groups in entitlements
+        // and a provisioning profile from Xcode's automatic signing.
         let keyGenAttrs: [String: Any] = [
             kSecAttrKeyType as String: kSecAttrKeyTypeRSA,
             kSecAttrKeySizeInBits as String: 2048,
             kSecAttrLabel as String: labels.key,
+            kSecUseDataProtectionKeychain as String: true,
             kSecPrivateKeyAttrs as String: [
                 kSecAttrIsPermanent as String: true,
                 kSecAttrLabel as String: labels.key,
-                kSecAttrApplicationTag as String: labels.key.data(using: .utf8)!
+                kSecAttrApplicationTag as String: labels.key.data(using: .utf8)!,
+                kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock
             ]
         ]
         var keyGenError: Unmanaged<CFError>?

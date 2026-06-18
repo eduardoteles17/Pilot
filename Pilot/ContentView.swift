@@ -68,6 +68,15 @@ struct ContentView: View {
                 .foregroundStyle(.tint)
             Text("Pilot").font(.headline)
             Spacer()
+            if !lastPairedHost.isEmpty {
+                Menu {
+                    Button("Esquecer esta TV") { forgetCurrentTV() }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+            }
             switch (control.state, discovery.state) {
             case (.ready, _):
                 Label("conectado", systemImage: "dot.radiowaves.left.and.right")
@@ -207,6 +216,8 @@ struct ContentView: View {
 
     // MARK: - Remote control UI
 
+    @FocusState private var remoteFocused: Bool
+
     private var remoteUI: some View {
         VStack(spacing: 12) {
             CircularDPad { key in control.send(key: key) }
@@ -227,6 +238,38 @@ struct ContentView: View {
                 roundButton("house", label: "home") { control.send(key: .home) }
                 roundButton("power", label: "power") { control.send(key: .power) }
             }
+        }
+        .focusable()
+        .focusEffectDisabled()
+        .focused($remoteFocused)
+        .onAppear { remoteFocused = true }
+        .onKeyPress(phases: .down) { keyPress in
+            handleRemoteKey(keyPress)
+        }
+    }
+
+    private func handleRemoteKey(_ keyPress: KeyPress) -> KeyPress.Result {
+        let isCmd = keyPress.modifiers.contains(.command)
+        if isCmd {
+            switch keyPress.key {
+            case .upArrow: control.send(key: .volumeUp); return .handled
+            case .downArrow: control.send(key: .volumeDown); return .handled
+            case .leftArrow: control.send(key: .mediaPrevious); return .handled
+            case .rightArrow: control.send(key: .mediaNext); return .handled
+            case KeyEquivalent("m"): control.send(key: .volumeMute); return .handled
+            case KeyEquivalent("h"): control.send(key: .home); return .handled
+            case KeyEquivalent("p"): control.send(key: .power); return .handled
+            default: return .ignored
+            }
+        }
+        switch keyPress.key {
+        case .upArrow: control.send(key: .dpadUp); return .handled
+        case .downArrow: control.send(key: .dpadDown); return .handled
+        case .leftArrow: control.send(key: .dpadLeft); return .handled
+        case .rightArrow: control.send(key: .dpadRight); return .handled
+        case .return, .space: control.send(key: .dpadCenter); return .handled
+        case .escape, .delete: control.send(key: .back); return .handled
+        default: return .ignored
         }
     }
 
@@ -254,6 +297,19 @@ struct ContentView: View {
     private func resetPairing() {
         pairing.cancel()
         control.disconnect()
+        pairingTarget = nil
+        enteredCode = ""
+    }
+
+    private func forgetCurrentTV() {
+        let host = lastPairedHost
+        control.disconnect()
+        pairing.cancel()
+        if !host.isEmpty {
+            ClientIdentityStore.reset(forHost: host)
+        }
+        lastPairedHost = ""
+        lastPairedTVName = ""
         pairingTarget = nil
         enteredCode = ""
     }
