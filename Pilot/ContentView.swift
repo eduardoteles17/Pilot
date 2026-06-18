@@ -7,9 +7,9 @@ struct ContentView: View {
     @State private var control = AndroidTVControlService()
     @State private var pairingTarget: DiscoveredTV?
     @State private var enteredCode: String = ""
-    @AppStorage("lastPairedHost") private var lastPairedHost: String = ""
-    @AppStorage("lastPairedTVName") private var lastPairedTVName: String = ""
+    @State private var addingNewTV: Bool = false
     @Environment(AppShortcutsStore.self) private var shortcutsStore
+    @Environment(PairedTVsStore.self) private var pairedStore
     @Environment(\.openWindow) private var openWindow
 
     private var clientName: String {
@@ -25,38 +25,23 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 12) {
             header
             Divider().opacity(0.6)
-
-            Group {
-                if case .ready = control.state {
-                    remoteUI
-                } else if let target = pairingTarget {
-                    pairingFlow(for: target)
-                } else if discovery.tvs.isEmpty {
-                    emptyState
-                } else {
-                    tvList
-                }
-            }
-
-            Spacer(minLength: 0)
+            currentBody
         }
         .padding(16)
+        .frame(width: 320)
         .background(.ultraThinMaterial)
-        .frame(width: 320, height: 500)
         .onAppear {
             discovery.start()
-            // Auto-reconnect to the last paired TV. If the cert is still in
-            // the TV's allowlist (it is, unless the user removed Pilot from
-            // the TV's settings), this skips pairing entirely.
-            if !lastPairedHost.isEmpty, case .idle = control.state {
-                control.connect(host: lastPairedHost)
+            if let active = pairedStore.active, case .idle = control.state {
+                control.connect(host: active.host)
             }
         }
         .onDisappear { discovery.stop() }
         .onChange(of: pairing.state) { _, newState in
             if case .paired = newState, let host = pairing.pairedHost {
-                lastPairedHost = host
-                lastPairedTVName = pairingTarget?.name ?? ""
+                let name = pairingTarget?.name ?? "TV"
+                pairedStore.upsert(host: host, name: name)
+                addingNewTV = false
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(1500))
                     control.connect(host: host)
@@ -69,28 +54,83 @@ struct ContentView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Image(systemName: "av.remote")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(LinearGradient(
-                    colors: [Color.accentColor, Color.accentColor.opacity(0.7)],
-                    startPoint: .top, endPoint: .bottom
-                ))
-            Text("Pilot")
-                .font(.system(.headline, design: .rounded).weight(.semibold))
+            PilotLogo(foreground: .accentColor, size: 14)
+            tvSwitcher
             Spacer()
-            Menu {
-                Button("Atalhos de apps…") { openWindow(id: "shortcuts") }
-                if !lastPairedHost.isEmpty {
-                    Divider()
-                    Button("Esquecer esta TV") { forgetCurrentTV() }
-                }
-            } label: {
-                Image(systemName: "ellipsis.circle")
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
+            menuButton
             statusBadge
         }
+        .frame(height: 22)
+    }
+
+    @ViewBuilder
+    private var currentBody: some View {
+        if addingNewTV {
+            discoveryPicker
+        } else if case .ready = control.state {
+            remoteUI
+        } else if let target = pairingTarget {
+            pairingFlow(for: target)
+        } else if pairedStore.tvs.isEmpty && discovery.tvs.isEmpty {
+            emptyState
+        } else if pairedStore.tvs.isEmpty {
+            tvList
+        } else {
+            idleConnectedTVView
+        }
+    }
+
+    @ViewBuilder
+    private var tvSwitcher: some View {
+        if pairedStore.tvs.isEmpty {
+            Text("Pilot")
+                .font(.system(.headline, design: .rounded).weight(.semibold))
+        } else {
+            Menu {
+                ForEach(pairedStore.tvs) { tv in
+                    Button {
+                        switchTo(tv: tv)
+                    } label: {
+                        Label {
+                            Text(tv.name)
+                        } icon: {
+                            if pairedStore.activeID == tv.host {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                }
+                Divider()
+                Button("Adicionar outra TV…") { startAddingTV() }
+            } label: {
+                HStack(spacing: 3) {
+                    Text(pairedStore.active?.name ?? "Pilot")
+                        .font(.system(.headline, design: .rounded).weight(.semibold))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var menuButton: some View {
+        Menu {
+            Button("Atalhos de apps…") { openWindow(id: "shortcuts") }
+            if let active = pairedStore.active {
+                Divider()
+                Button("Esquecer “\(active.name)”") { forgetTV(active) }
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize(horizontal: true, vertical: true)
     }
 
     @ViewBuilder
@@ -128,7 +168,6 @@ struct ContentView: View {
 
     private var emptyState: some View {
         VStack(spacing: 12) {
-            Spacer()
             ZStack {
                 Circle()
                     .fill(.regularMaterial)
@@ -145,9 +184,9 @@ struct ContentView: View {
                 .font(.caption)
                 .foregroundStyle(.tertiary)
                 .multilineTextAlignment(.center)
-            Spacer()
         }
         .frame(maxWidth: .infinity)
+        .padding(.vertical, 24)
     }
 
     private var tvList: some View {
@@ -404,19 +443,85 @@ struct ContentView: View {
         control.disconnect()
         pairingTarget = nil
         enteredCode = ""
+        addingNewTV = false
     }
 
-    private func forgetCurrentTV() {
-        let host = lastPairedHost
+    private func forgetTV(_ tv: PairedTV) {
         control.disconnect()
         pairing.cancel()
-        if !host.isEmpty {
-            ClientIdentityStore.reset(forHost: host)
-        }
-        lastPairedHost = ""
-        lastPairedTVName = ""
+        ClientIdentityStore.reset(forHost: tv.host)
+        pairedStore.remove(host: tv.host)
         pairingTarget = nil
         enteredCode = ""
+        if let next = pairedStore.active {
+            // Connect to the new active TV (if there's still one left).
+            control.connect(host: next.host)
+        }
+    }
+
+    private func switchTo(tv: PairedTV) {
+        guard pairedStore.activeID != tv.host || control.state != .ready else { return }
+        control.disconnect()
+        pairedStore.setActive(tv.host)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(150))
+            control.connect(host: tv.host)
+        }
+    }
+
+    private func startAddingTV() {
+        control.disconnect()
+        pairing.cancel()
+        pairingTarget = nil
+        enteredCode = ""
+        addingNewTV = true
+    }
+
+    @ViewBuilder
+    private var idleConnectedTVView: some View {
+        VStack(spacing: 14) {
+            ZStack {
+                Circle().fill(.regularMaterial).frame(width: 88, height: 88)
+                    .overlay(Circle().strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5))
+                Image(systemName: "tv")
+                    .font(.system(size: 28, weight: .light))
+                    .foregroundStyle(.tint)
+            }
+            VStack(spacing: 2) {
+                Text(pairedStore.active?.name ?? "Sua TV")
+                    .font(.callout.weight(.medium))
+                Text("Tentando reconectar…")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            ProgressView().controlSize(.small)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 24)
+        .onAppear {
+            if let active = pairedStore.active, case .idle = control.state {
+                control.connect(host: active.host)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var discoveryPicker: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Button { addingNewTV = false } label: {
+                    Image(systemName: "chevron.left")
+                }
+                .buttonStyle(.borderless)
+                Text("Adicionar TV")
+                    .font(.system(.callout, design: .rounded).weight(.semibold))
+                Spacer()
+            }
+            if discovery.tvs.isEmpty {
+                emptyState
+            } else {
+                tvList
+            }
+        }
     }
 }
 
