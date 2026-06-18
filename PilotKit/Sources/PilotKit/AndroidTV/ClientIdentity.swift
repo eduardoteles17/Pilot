@@ -110,9 +110,30 @@ public enum ClientIdentityStore {
             kSecClass as String: kSecClassKey,
             kSecAttrLabel as String: labels.key
         ] as CFDictionary)
+        UserDefaults.standard.removeObject(forKey: labels.cert)
+        IdentityCache.shared.reset(host)
+    }
+
+    /// One-shot cleanup of leftover entries from previous Pilot builds whose
+    /// labels don't match the current per-host scheme. Run at app launch so
+    /// a fresh keychain state is reachable for new certs.
+    public static func purgeLegacy() {
+        let legacyLabels = ["dev.pilot.client.cert", "dev.pilot.client.key"]
+        for label in legacyLabels {
+            SecItemDelete([
+                kSecClass as String: kSecClassCertificate,
+                kSecAttrLabel as String: label
+            ] as CFDictionary)
+            SecItemDelete([
+                kSecClass as String: kSecClassKey,
+                kSecAttrLabel as String: label
+            ] as CFDictionary)
+        }
+        // Also clear orphaned RSA keys / certs from CN=atvremote (the earliest
+        // cert shape) — these are matched by issuer subject string, not label.
         SecItemDelete([
             kSecClass as String: kSecClassCertificate,
-            kSecAttrLabel as String: labels.cert
+            kSecMatchSubjectContains as String: "atvremote"
         ] as CFDictionary)
     }
 
@@ -123,20 +144,21 @@ public enum ClientIdentityStore {
     }
 
     private static func loadExisting(certLabel: String) throws -> ClientIdentity? {
-        let certQuery: [String: Any] = [
-            kSecClass as String: kSecClassCertificate,
-            kSecAttrLabel as String: certLabel,
-            kSecReturnRef as String: true
-        ]
-        var certRef: AnyObject?
-        let certStatus = SecItemCopyMatching(certQuery as CFDictionary, &certRef)
-        guard certStatus == errSecSuccess, let certObj = certRef else { return nil }
-        let secCert = certObj as! SecCertificate
-
-        let certData = SecCertificateCopyData(secCert) as Data
+        // Cert DER lives in UserDefaults — Keychain's cert-by-label storage
+        // is unreliable for kSecValueRef adds (the label gets silently
+        // dropped). Cert material is public; only the private key needs
+        // Keychain protection.
+        guard let certData = UserDefaults.standard.data(forKey: certLabel) else {
+            identityLogger.info("loadExisting(\(certLabel, privacy: .public)): no cert in UserDefaults")
+            return nil
+        }
+        guard let secCert = SecCertificateCreateWithData(nil, certData as CFData) else {
+            return nil
+        }
 
         var identity: SecIdentity?
         let identityStatus = SecIdentityCreateWithCertificate(nil, secCert, &identity)
+        identityLogger.info("loadExisting(\(certLabel, privacy: .public)): SecIdentityCreateWithCertificate status=\(identityStatus, privacy: .public)")
         guard identityStatus == errSecSuccess, let identity else { return nil }
 
         return ClientIdentity(certificateDER: certData, secIdentity: identity)
@@ -182,10 +204,18 @@ public enum ClientIdentityStore {
         try extensions.append(Certificate.Extension(basicConstraints, critical: false))
         try extensions.append(Certificate.Extension(san, critical: false))
 
+        // Random 16-byte serial. Keychain identifies certs by (issuer, serial)
+        // for duplicate detection; a fixed serial means every re-generation
+        // collides with previously-stored certs and SecItemAdd rejects with
+        // errSecDuplicateItem, breaking persistence across launches.
+        var serialBytes = [UInt8](repeating: 0, count: 16)
+        for i in 0..<16 { serialBytes[i] = UInt8.random(in: 0...255) }
+        serialBytes[0] = serialBytes[0] & 0x7F | 0x40  // positive, big-ish
+
         let now = Date()
         let cert = try Certificate(
             version: .v3,
-            serialNumber: Certificate.SerialNumber(bytes: [0x03, 0xe8]),
+            serialNumber: Certificate.SerialNumber(bytes: serialBytes),
             publicKey: certKey.publicKey,
             notValidBefore: now,
             notValidAfter: now.addingTimeInterval(60 * 60 * 24 * 365 * 10),
@@ -204,15 +234,8 @@ public enum ClientIdentityStore {
             throw ClientIdentityError.certificateImportFailed
         }
 
-        let certAdd: [String: Any] = [
-            kSecClass as String: kSecClassCertificate,
-            kSecAttrLabel as String: labels.cert,
-            kSecValueRef as String: secCert
-        ]
-        let certStatus = SecItemAdd(certAdd as CFDictionary, nil)
-        guard certStatus == errSecSuccess || certStatus == errSecDuplicateItem else {
-            throw ClientIdentityError.keychainAddFailed(certStatus)
-        }
+        UserDefaults.standard.set(certDER, forKey: labels.cert)
+        identityLogger.info("cert saved to UserDefaults (\(certDER.count, privacy: .public) bytes)")
 
         var identity: SecIdentity?
         let identityStatus = SecIdentityCreateWithCertificate(nil, secCert, &identity)

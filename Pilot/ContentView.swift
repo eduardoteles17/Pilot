@@ -7,6 +7,8 @@ struct ContentView: View {
     @State private var control = AndroidTVControlService()
     @State private var pairingTarget: DiscoveredTV?
     @State private var enteredCode: String = ""
+    @AppStorage("lastPairedHost") private var lastPairedHost: String = ""
+    @AppStorage("lastPairedTVName") private var lastPairedTVName: String = ""
 
     private var clientName: String {
         let raw = Host.current().localizedName ?? "Mac"
@@ -38,10 +40,20 @@ struct ContentView: View {
         }
         .padding(16)
         .frame(width: 320, height: 460)
-        .onAppear { discovery.start() }
+        .onAppear {
+            discovery.start()
+            // Auto-reconnect to the last paired TV. If the cert is still in
+            // the TV's allowlist (it is, unless the user removed Pilot from
+            // the TV's settings), this skips pairing entirely.
+            if !lastPairedHost.isEmpty, case .idle = control.state {
+                control.connect(host: lastPairedHost)
+            }
+        }
         .onDisappear { discovery.stop() }
         .onChange(of: pairing.state) { _, newState in
             if case .paired = newState, let host = pairing.pairedHost {
+                lastPairedHost = host
+                lastPairedTVName = pairingTarget?.name ?? ""
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(1500))
                     control.connect(host: host)

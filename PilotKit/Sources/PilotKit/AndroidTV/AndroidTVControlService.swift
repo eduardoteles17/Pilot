@@ -60,14 +60,15 @@ public final class AndroidTVControlService {
 
     public func send(key: AndroidKeyCode) {
         guard state == .ready, let conn = connection else { return }
-        Task { @MainActor in
-            let msg = RemoteMessage.keyInject(RemoteKeyInject(keyCode: key.rawValue, direction: .short))
-            do {
-                try await Self.send(msg, on: conn)
-            } catch {
-                controlLogger.error("send key failed: \(error.localizedDescription, privacy: .public)")
-            }
-        }
+        // Fire-and-forget: encode + dispatch synchronously, do not await the
+        // socket's completion handler. NWConnection serialises sends on its
+        // queue so consecutive key presses still arrive in order.
+        let msg = RemoteMessage.keyInject(RemoteKeyInject(keyCode: key.rawValue, direction: .short))
+        let payload = msg.encoded()
+        var framed = Data()
+        AndroidTVPairingService.appendVarint(UInt64(payload.count), to: &framed)
+        framed.append(payload)
+        conn.send(content: framed, completion: .contentProcessed { _ in })
     }
 
     public func disconnect() {
@@ -144,7 +145,12 @@ public final class AndroidTVControlService {
             completion(true)
         }, .global())
 
-        let params = NWParameters(tls: tls, tcp: NWProtocolTCP.Options())
+        // Disable Nagle's algorithm — key events are tiny (~10 bytes) and
+        // even a 40 ms coalescing delay is noticeable as input lag.
+        let tcp = NWProtocolTCP.Options()
+        tcp.noDelay = true
+
+        let params = NWParameters(tls: tls, tcp: tcp)
         params.includePeerToPeer = false
         if let ip = params.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options {
             ip.version = .v4
