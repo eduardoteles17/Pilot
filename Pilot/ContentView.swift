@@ -9,6 +9,8 @@ struct ContentView: View {
     @State private var enteredCode: String = ""
     @AppStorage("lastPairedHost") private var lastPairedHost: String = ""
     @AppStorage("lastPairedTVName") private var lastPairedTVName: String = ""
+    @Environment(AppShortcutsStore.self) private var shortcutsStore
+    @Environment(\.openWindow) private var openWindow
 
     private var clientName: String {
         let raw = Host.current().localizedName ?? "Mac"
@@ -39,7 +41,7 @@ struct ContentView: View {
             Spacer(minLength: 0)
         }
         .padding(16)
-        .frame(width: 320, height: 460)
+        .frame(width: 320, height: 500)
         .onAppear {
             discovery.start()
             // Auto-reconnect to the last paired TV. If the cert is still in
@@ -68,15 +70,17 @@ struct ContentView: View {
                 .foregroundStyle(.tint)
             Text("Pilot").font(.headline)
             Spacer()
-            if !lastPairedHost.isEmpty {
-                Menu {
+            Menu {
+                Button("Atalhos de apps…") { openWindow(id: "shortcuts") }
+                if !lastPairedHost.isEmpty {
+                    Divider()
                     Button("Esquecer esta TV") { forgetCurrentTV() }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
+            } label: {
+                Image(systemName: "ellipsis.circle")
             }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
             switch (control.state, discovery.state) {
             case (.ready, _):
                 Label("conectado", systemImage: "dot.radiowaves.left.and.right")
@@ -238,6 +242,8 @@ struct ContentView: View {
                 roundButton("house", label: "home") { control.send(key: .home) }
                 roundButton("power", label: "power") { control.send(key: .power) }
             }
+
+            shortcutsRow
         }
         .focusable()
         .focusEffectDisabled()
@@ -245,6 +251,25 @@ struct ContentView: View {
         .onAppear { remoteFocused = true }
         .onKeyPress(phases: .down) { keyPress in
             handleRemoteKey(keyPress)
+        }
+    }
+
+    @ViewBuilder
+    private var shortcutsRow: some View {
+        if !shortcutsStore.shortcuts.isEmpty {
+            HStack(spacing: 6) {
+                ForEach(shortcutsStore.shortcuts.prefix(4)) { shortcut in
+                    Button {
+                        control.launch(appLink: shortcut.link)
+                    } label: {
+                        AppChip(shortcut: shortcut)
+                            .frame(height: 36)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.top, 4)
         }
     }
 

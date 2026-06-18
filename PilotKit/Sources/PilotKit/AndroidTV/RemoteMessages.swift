@@ -197,6 +197,25 @@ struct RemoteStart: ProtoMessage {
     }
 }
 
+struct RemoteAppLinkLaunchRequest: ProtoMessage {
+    var appLink: String = ""
+
+    init() {}
+
+    init(appLink: String) { self.appLink = appLink }
+
+    mutating func decode(field: Int, wire: ProtoWireType, reader: inout ProtoReader) throws {
+        switch field {
+        case 1: appLink = try reader.readString()
+        default: try reader.skip(wire: wire)
+        }
+    }
+
+    func encode(into writer: inout ProtoWriter) {
+        writer.writeString(field: 1, appLink)
+    }
+}
+
 struct RemoteMessage: ProtoMessage {
     var configure: RemoteConfigure?
     var setActive: RemoteSetActive?
@@ -204,6 +223,7 @@ struct RemoteMessage: ProtoMessage {
     var pingResponse: RemotePingResponse?
     var keyInject: RemoteKeyInject?
     var start: RemoteStart?
+    var appLinkLaunchRequest: RemoteAppLinkLaunchRequest?
 
     init() {}
 
@@ -231,6 +251,12 @@ struct RemoteMessage: ProtoMessage {
         return m
     }
 
+    static func appLinkLaunch(_ payload: RemoteAppLinkLaunchRequest) -> Self {
+        var m = Self()
+        m.appLinkLaunchRequest = payload
+        return m
+    }
+
     mutating func decode(field: Int, wire: ProtoWireType, reader: inout ProtoReader) throws {
         switch field {
         case 1:
@@ -251,6 +277,9 @@ struct RemoteMessage: ProtoMessage {
         case 40:
             let b = try reader.readLengthDelimited()
             start = try RemoteStart(decoding: b)
+        case 90:
+            let b = try reader.readLengthDelimited()
+            appLinkLaunchRequest = try RemoteAppLinkLaunchRequest(decoding: b)
         default:
             try reader.skip(wire: wire)
         }
@@ -261,5 +290,6 @@ struct RemoteMessage: ProtoMessage {
         if let p = setActive { writer.writeSubmessage(field: 2, p) }
         if let p = pingResponse { writer.writeSubmessage(field: 9, p) }
         if let p = keyInject { writer.writeSubmessage(field: 10, p) }
+        if let p = appLinkLaunchRequest { writer.writeSubmessage(field: 90, p) }
     }
 }

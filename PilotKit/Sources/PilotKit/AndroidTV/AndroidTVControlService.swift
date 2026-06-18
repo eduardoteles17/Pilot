@@ -60,10 +60,20 @@ public final class AndroidTVControlService {
 
     public func send(key: AndroidKeyCode) {
         guard state == .ready, let conn = connection else { return }
-        // Fire-and-forget: encode + dispatch synchronously, do not await the
-        // socket's completion handler. NWConnection serialises sends on its
-        // queue so consecutive key presses still arrive in order.
         let msg = RemoteMessage.keyInject(RemoteKeyInject(keyCode: key.rawValue, direction: .short))
+        sendOnWire(msg, on: conn)
+    }
+
+    public func launch(appLink: String) {
+        guard state == .ready, let conn = connection else { return }
+        let msg = RemoteMessage.appLinkLaunch(RemoteAppLinkLaunchRequest(appLink: appLink))
+        sendOnWire(msg, on: conn)
+    }
+
+    /// Fire-and-forget: encode + dispatch synchronously, do not await the
+    /// socket's completion handler. NWConnection serialises sends on its
+    /// queue so consecutive messages still arrive in order.
+    private nonisolated func sendOnWire(_ msg: RemoteMessage, on conn: NWConnection) {
         let payload = msg.encoded()
         var framed = Data()
         AndroidTVPairingService.appendVarint(UInt64(payload.count), to: &framed)
